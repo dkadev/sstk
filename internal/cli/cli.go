@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"fmt"
@@ -25,19 +25,8 @@ const (
 	defaultOutputFormat = "text"
 )
 
-// registry returns all supported scanners in stable order.
-// Deprecated scanners are only run when selected explicitly via --scanners.
-func registry() []scanner.Scanner {
-	return []scanner.Scanner{
-		&gitleaks.Scanner{},
-		&trufflehog.Scanner{},
-		&titus.Scanner{},
-		&detectsecrets.Scanner{},
-		&noseyparker.Scanner{},
-	}
-}
-
-func main() {
+// Execute builds the sstk command tree and runs it, returning the command error.
+func Execute() error {
 	var scannersFlag, formatFlag, outputFlag, outputDirFlag, dedupeByFlag string
 	var allFormats, showSecrets bool
 
@@ -73,8 +62,18 @@ func main() {
 
 	rootCmd.AddCommand(scanCmd, listCmd)
 
-	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
+	return rootCmd.Execute()
+}
+
+// registry returns all supported scanners in stable order.
+// Deprecated scanners are only run when selected explicitly via --scanners.
+func registry() []scanner.Scanner {
+	return []scanner.Scanner{
+		&gitleaks.Scanner{},
+		&trufflehog.Scanner{},
+		&titus.Scanner{},
+		&detectsecrets.Scanner{},
+		&noseyparker.Scanner{},
 	}
 }
 

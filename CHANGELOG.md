@@ -5,7 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.2] - 2026-12-20
+
+### Added
+
+- GoReleaser release pipeline: GitHub releases now include prebuilt binaries and archives for Linux, macOS and Windows (amd64/arm64) with checksums
+
+### Changed
+
+- CLI command wiring and scan orchestration moved from `cmd/sstk` into `internal/cli`; the module-root `main.go` is the single entry point (`go run .`, `go build -o sstk .`, `go install .`)
+
+### Removed
+
+- `cmd/sstk` entry point: `go install github.com/dkadev/sstk/cmd/sstk@latest` no longer resolves — use `go install github.com/dkadev/sstk@latest` instead
+
+### Fixed
+
+- `go install github.com/dkadev/sstk@latest` failed with `module github.com/dkadev/sstk@latest ... does not contain package` because the module root contained no Go files; the module root now contains a buildable `main` package
+
+## [0.1.1] - 2026-11-16
 
 ### Added
 
@@ -29,4 +47,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Timestamped output directories with scan logs and raw scanner output preservation
 - `sstk list` command showing installed/missing scanners
 
+[0.1.2]: https://github.com/dkadev/sstk/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/dkadev/sstk/releases/tag/v0.1.1
 [0.1.0]: https://github.com/dkadev/sstk/releases/tag/v0.1.0

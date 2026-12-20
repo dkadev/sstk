@@ -36,12 +36,14 @@ You must have at least one of the following scanners installed:
 go install github.com/dkadev/sstk@latest
 ```
 
+Or download a prebuilt archive for your platform from the [releases page](https://github.com/dkadev/sstk/releases/latest) (Linux/macOS: `tar.gz`, Windows: `zip`).
+
 Or build from source:
 
 ```bash
 git clone https://github.com/dkadev/sstk
 cd sstk
-go build -o sstk ./cmd/sstk
+go build -o sstk .
 ```
 
 ## Usage
