@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="sstk - Secret Scanner Tool Kit" width="560">
+</p>
+
 # sstk - Secret Scanner Tool Kit
 
 A unified CLI tool that integrates multiple secret scanning tools into a single interface for easier security auditing.

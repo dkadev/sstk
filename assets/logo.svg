@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" width="720" height="240" role="img" aria-labelledby="title desc">
+  <title id="title">sstk logo</title>
+  <desc id="desc">A terminal window showing a green shield with a keyhole and a glowing red scan line, next to the sstk wordmark with a shell prompt and cursor, subtitled secret scanner tool kit.</desc>
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="720" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#08090c"/>
+      <stop offset="0.55" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#101822"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="120" y1="52" x2="120" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4ade80"/>
+      <stop offset="0.55" stop-color="#22c55e"/>
+      <stop offset="1" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="text" x1="252" y1="70" x2="480" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d1d5db"/>
+    </linearGradient>
+    <pattern id="scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#ffffff" fill-opacity="0.025"/>
+    </pattern>
+    <clipPath id="shieldClip">
+      <path d="M120 52 L172 72 V118 C172 154 148 178 120 190 C92 178 68 154 68 118 V72 Z"/>
+    </clipPath>
+    <clipPath id="windowClip">
+      <rect x="8" y="8" width="704" height="224" rx="14"/>
+    </clipPath>
+  </defs>
+
+  <rect x="8" y="8" width="704" height="224" rx="14" fill="url(#bg)"/>
+  <g clip-path="url(#windowClip)">
+    <rect x="8" y="8" width="704" height="224" fill="url(#scanlines)"/>
+  </g>
+  <rect x="8" y="8" width="704" height="224" rx="14" fill="none" stroke="#263041" stroke-width="2"/>
+
+  <g>
+    <circle cx="36" cy="30" r="6" fill="#ff5f56"/>
+    <circle cx="56" cy="30" r="6" fill="#ffbd2e"/>
+    <circle cx="76" cy="30" r="6" fill="#27c93f"/>
+    <line x1="8" y1="46" x2="712" y2="46" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+    <text x="704" y="34" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="12" fill="#94a3b8"><tspan fill="#4ade80">~/</tspan>dkadev</text>
+  </g>
+
+  <g transform="translate(0, 8)">
+    <g clip-path="url(#shieldClip)">
+      <path d="M120 52 L172 72 V118 C172 154 148 178 120 190 C92 178 68 154 68 118 V72 Z" fill="url(#shield)"/>
+      <g stroke="#ffffff" stroke-opacity="0.16" stroke-width="3">
+        <line x1="68" y1="84" x2="172" y2="84"/>
+        <line x1="68" y1="110" x2="172" y2="110"/>
+        <line x1="68" y1="136" x2="172" y2="136"/>
+        <line x1="68" y1="162" x2="172" y2="162"/>
+      </g>
+      <g stroke-linecap="round">
+        <line x1="68" y1="146" x2="172" y2="146" stroke="#ef4444" stroke-opacity="0.12" stroke-width="18"/>
+        <line x1="68" y1="146" x2="172" y2="146" stroke="#ef4444" stroke-opacity="0.3" stroke-width="11"/>
+        <line x1="68" y1="146" x2="172" y2="146" stroke="#f87171" stroke-opacity="0.85" stroke-width="5"/>
+        <line x1="68" y1="146" x2="172" y2="146" stroke="#fee2e2" stroke-width="1.5"/>
+      </g>
+    </g>
+    <circle cx="120" cy="100" r="12" fill="#05070a"/>
+    <path d="M114 108 L126 108 L122 132 L118 132 Z" fill="#05070a"/>
+
+    <text x="212" y="134" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="54" font-weight="600" fill="#4ade80">$</text>
+    <text x="254" y="134" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="86" font-weight="700" letter-spacing="2" fill="url(#text)">sstk</text>
+
+    <text x="216" y="172" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="4.5" fill="#4ade80"><tspan fill="#ef4444">&gt;</tspan> secret scanner tool kit</text>
+  </g>
+</svg>
