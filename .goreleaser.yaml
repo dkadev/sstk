@@ -1,0 +1,50 @@
+version: 2
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - main: .
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- .Version }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else }}{{ .Arch }}{{ end }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+release:
+  footer: >-
+
+    ---
+
+    ## Install
+
+    Download the archive for your platform from the assets below
+    (Linux/macOS: `tar.gz`, Windows: `zip`) and extract `sstk` onto your `PATH`.
+
+    Or with Go: `go install github.com/dkadev/sstk@{{ .Tag }}`
+
+    **Full changelog**: https://github.com/dkadev/sstk/compare/{{ .PreviousTag }}...{{ .Tag }}

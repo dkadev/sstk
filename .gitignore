@@ -41,3 +41,5 @@ Thumbs.db
 
 # Test corpora (kept locally, not part of the repo)
 samples/
+# Added by goreleaser init:
+dist/
