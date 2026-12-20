@@ -22,6 +22,9 @@ vendor/
 # AI assistant guidelines
 AGENTS.md
 
+# OpenSpec workflow (local only)
+openspec/
+
 # IDE and editor files
 .vscode/
 .idea/
