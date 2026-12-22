@@ -173,6 +173,76 @@ func TestAggregateScannerStats(t *testing.T) {
 	}
 }
 
+func TestAggregateMergesVerificationStatuses(t *testing.T) {
+	base := scanner.Finding{File: "a.env", Line: 1, Secret: "s3cr3t", SecretHash: "hash-v", RuleID: "r"}
+	verified := base
+	verified.VerificationStatus = scanner.VerificationStatusVerified
+	unverified := base
+	unverified.File = "b.env"
+	unverified.VerificationStatus = scanner.VerificationStatusUnverified
+
+	got, err := Aggregate([]*scanner.ScanResult{
+		{ScannerName: "trufflehog", Findings: []scanner.Finding{verified}},
+		{ScannerName: "titus", Findings: []scanner.Finding{unverified}},
+	}, DedupByValue)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.UniqueSecrets != 1 {
+		t.Fatalf("UniqueSecrets = %d, want 1", got.UniqueSecrets)
+	}
+	if s := got.Findings[0].VerificationStatus; s != scanner.VerificationStatusVerified {
+		t.Errorf("VerificationStatus = %q, want verified to outrank unverified", s)
+	}
+}
+
+func TestAggregateUnknownOutranksUnverified(t *testing.T) {
+	base := scanner.Finding{File: "a.env", Line: 1, Secret: "s3cr3t", SecretHash: "hash-u", RuleID: "r"}
+	unknown := base
+	unknown.VerificationStatus = scanner.VerificationStatusUnknown
+	unverified := base
+	unverified.File = "b.env"
+	unverified.VerificationStatus = scanner.VerificationStatusUnverified
+
+	got, err := Aggregate([]*scanner.ScanResult{
+		{ScannerName: "trufflehog", Findings: []scanner.Finding{unknown}},
+		{ScannerName: "titus", Findings: []scanner.Finding{unverified}},
+	}, DedupByValue)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if s := got.Findings[0].VerificationStatus; s != scanner.VerificationStatusUnknown {
+		t.Errorf("VerificationStatus = %q, want unknown to outrank unverified", s)
+	}
+}
+
+func TestAggregateUnsetVerificationStatusIsUnverified(t *testing.T) {
+	// Scanners that do not verify leave the status unset; the aggregated
+	// finding still carries a defined status
+	got, err := Aggregate([]*scanner.ScanResult{
+		{ScannerName: "gitleaks", Findings: []scanner.Finding{secretA}},
+	}, DedupByValue)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if s := got.Findings[0].VerificationStatus; s != scanner.VerificationStatusUnverified {
+		t.Errorf("VerificationStatus = %q, want unverified for an unset status", s)
+	}
+}
+
+func TestAggregateSingleReporterStatusPassesThrough(t *testing.T) {
+	unknown := scanner.Finding{File: "a.env", Line: 1, Secret: "s3cr3t", SecretHash: "hash-s", RuleID: "r", VerificationStatus: scanner.VerificationStatusUnknown}
+	got, err := Aggregate([]*scanner.ScanResult{
+		{ScannerName: "trufflehog", Findings: []scanner.Finding{unknown}},
+	}, DedupByValue)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if s := got.Findings[0].VerificationStatus; s != scanner.VerificationStatusUnknown {
+		t.Errorf("VerificationStatus = %q, want the reporter's status unchanged", s)
+	}
+}
+
 var (
 	uriEncoded = scanner.Finding{File: ".env", Line: 1, Secret: "mongodb://admin:P%40ss@localhost:27017/shopflow", SecretHash: "hash-enc", RuleID: "MongoURI"}
 	uriLiteral = scanner.Finding{File: ".env", Line: 17, Secret: "mongodb://admin:P@ss@localhost:27017/shopflow", SecretHash: "hash-lit", RuleID: "MongoURI"}

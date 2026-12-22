@@ -42,6 +42,8 @@ func TestWriteText(t *testing.T) {
 		"trufflehog: 1 findings",
 		"config/production.env",
 		"Found by: gitleaks, trufflehog",
+		// Verification status renders per finding (unverified here)
+		"    Verified: no",
 		// Secrets must be masked in text output
 		"sk_live_...",
 		// Same secret in two files: occurrences listed
@@ -104,6 +106,15 @@ func TestWriteJSON(t *testing.T) {
 	if decoded.Findings[0].Occurrences[1] != (aggregator.Occurrence{File: "backup/old.env", Line: 3}) {
 		t.Errorf("unexpected occurrence: %+v", decoded.Findings[0].Occurrences[1])
 	}
+	// The verification status field is always present (stable schema)
+	for _, f := range decoded.Findings {
+		if f.VerificationStatus == "" {
+			t.Errorf("finding %s:%d has no VerificationStatus", f.File, f.Line)
+		}
+	}
+	if decoded.Findings[0].VerificationStatus != scanner.VerificationStatusUnverified {
+		t.Errorf("VerificationStatus = %q, want unverified", decoded.Findings[0].VerificationStatus)
+	}
 }
 
 func TestWriteDispatch(t *testing.T) {
@@ -136,7 +147,7 @@ func TestWriteCSV(t *testing.T) {
 		t.Fatalf("got %d lines, want 3:\n%s", len(lines), buf.String())
 	}
 
-	if lines[0] != "File,Line,RuleID,Description,Secret,Found By,Occurrences" {
+	if lines[0] != "File,Line,RuleID,Description,Secret,Found By,Verified,Occurrences" {
 		t.Errorf("unexpected header: %q", lines[0])
 	}
 
@@ -153,7 +164,7 @@ func TestWriteCSV(t *testing.T) {
 		t.Errorf("Occurrences not listed: %q", lines[1])
 	}
 	// Second finding was found by both scanners
-	if !strings.Contains(lines[2], "src/app.js,7,aws-key") || !strings.HasSuffix(lines[2], "gitleaks; trufflehog,") {
+	if !strings.Contains(lines[2], "src/app.js,7,aws-key") || !strings.HasSuffix(lines[2], "gitleaks; trufflehog,no,") {
 		t.Errorf("second row malformed: %q", lines[2])
 	}
 }
@@ -199,7 +210,7 @@ func TestWriteLocationMode(t *testing.T) {
 func TestWriteScanLog(t *testing.T) {
 	ts := time.Date(2026, 1, 26, 23, 28, 34, 0, time.FixedZone("+01", 3600))
 	var buf bytes.Buffer
-	err := WriteScanLog(&buf, ts, "./samples", []string{"gitleaks", "trufflehog"}, sampleResult())
+	err := WriteScanLog(&buf, ts, "./samples", []string{"gitleaks", "trufflehog"}, false, sampleResult())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -209,6 +220,7 @@ func TestWriteScanLog(t *testing.T) {
 		"=== SSTK Scan Log ===",
 		"Timestamp: 2026-01-26T23:28:34+01:00",
 		"Target: ./samples",
+		"Verification: disabled",
 		"  - gitleaks",
 		"Total Findings: 4",
 		"Unique Secrets: 2",
@@ -218,6 +230,38 @@ func TestWriteScanLog(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("scan log missing %q", want)
+		}
+	}
+	// No verification ran: the verified counter must not appear
+	if strings.Contains(out, "Verified: ") {
+		t.Errorf("scan log should not carry a verified counter when verification is disabled:\n%s", out)
+	}
+}
+
+func TestWriteScanLogVerificationEnabled(t *testing.T) {
+	verified := scanner.Finding{File: "a.env", Line: 1, Secret: "s3cr3t", SecretHash: "hash-log", RuleID: "r", VerificationStatus: scanner.VerificationStatusVerified}
+	unknown := scanner.Finding{File: "b.env", Line: 2, Secret: "hunter2", SecretHash: "hash-log2", RuleID: "r", VerificationStatus: scanner.VerificationStatusUnknown}
+	agg, err := aggregator.Aggregate([]*scanner.ScanResult{
+		{ScannerName: "trufflehog", Findings: []scanner.Finding{verified, unknown}},
+	}, aggregator.DedupByValue)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	ts := time.Date(2026, 1, 26, 23, 28, 34, 0, time.FixedZone("+01", 3600))
+	var buf bytes.Buffer
+	if err := WriteScanLog(&buf, ts, "./samples", []string{"trufflehog"}, true, agg); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		"Verification: enabled",
+		"Unique Secrets: 2",
+		"Verified: 1 of 2 unique secret(s)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("scan log missing %q:\n%s", want, out)
 		}
 	}
 }

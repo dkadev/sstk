@@ -32,6 +32,31 @@ type DeprecatedScanner interface {
 	DeprecationNotice() string
 }
 
+// Credential verification statuses reported on findings.
+const (
+	// VerificationStatusVerified: the credential's issuer confirmed it active
+	VerificationStatusVerified = "verified"
+	// VerificationStatusUnverified: not confirmed - verification was not
+	// attempted, or the issuer rejected the credential
+	VerificationStatusUnverified = "unverified"
+	// VerificationStatusUnknown: verification was attempted but failed
+	// with an error (e.g. a network failure)
+	VerificationStatusUnknown = "unknown"
+)
+
+// VerifyingScanner is implemented by scanners that can verify detected
+// credentials against their issuing APIs. Verification is off by default
+// and enabled by the CLI via SetVerify when the user passes --verify.
+type VerifyingScanner interface {
+	Scanner
+
+	// SupportsVerification reports whether the scanner can verify credentials
+	SupportsVerification() bool
+
+	// SetVerify enables or disables credential verification
+	SetVerify(bool)
+}
+
 // ScanResult represents the results from a scanner
 type ScanResult struct {
 	ScannerName string
@@ -50,6 +75,9 @@ type Finding struct {
 	Description string
 	StartColumn int
 	EndColumn   int
+	// VerificationStatus is one of the VerificationStatus* constants;
+	// empty is treated as unverified
+	VerificationStatus string
 }
 
 // NormalizeSecret returns the deduplication form of a reported secret value:

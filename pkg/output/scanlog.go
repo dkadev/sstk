@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dkadev/sstk/pkg/aggregator"
+	"github.com/dkadev/sstk/pkg/scanner"
 )
 
 // WriteCSV renders the aggregated result as CSV, suitable for
@@ -19,7 +20,7 @@ func WriteCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool
 
 	cw := csv.NewWriter(w)
 
-	if err := cw.Write([]string{"File", "Line", "RuleID", "Description", "Secret", "Found By", "Occurrences"}); err != nil {
+	if err := cw.Write([]string{"File", "Line", "RuleID", "Description", "Secret", "Found By", "Verified", "Occurrences"}); err != nil {
 		return err
 	}
 
@@ -44,6 +45,7 @@ func WriteCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool
 			f.Description,
 			secret,
 			strings.Join(f.FoundBy, "; "),
+			verifiedLabel(f.VerificationStatus),
 			occurrences,
 		}
 		if err := cw.Write(record); err != nil {
@@ -55,17 +57,24 @@ func WriteCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool
 	return cw.Error()
 }
 
-// WriteScanLog renders the summary statistics log generated with every scan
-func WriteScanLog(w io.Writer, timestamp time.Time, target string, scanners []string, result *aggregator.AggregatedResult) error {
+// WriteScanLog renders the summary statistics log generated with every scan.
+// verify records whether credential verification was enabled (--verify).
+func WriteScanLog(w io.Writer, timestamp time.Time, target string, scanners []string, verify bool, result *aggregator.AggregatedResult) error {
 	if result == nil {
 		return fmt.Errorf("no result to write")
 	}
 
 	var b strings.Builder
 
+	mode := "disabled"
+	if verify {
+		mode = "enabled"
+	}
+
 	fmt.Fprintf(&b, "=== SSTK Scan Log ===\n")
 	fmt.Fprintf(&b, "Timestamp: %s\n", timestamp.Format(time.RFC3339))
 	fmt.Fprintf(&b, "Target: %s\n", target)
+	fmt.Fprintf(&b, "Verification: %s\n", mode)
 
 	fmt.Fprintf(&b, "\nScanners Used:\n")
 	for _, name := range scanners {
@@ -75,6 +84,16 @@ func WriteScanLog(w io.Writer, timestamp time.Time, target string, scanners []st
 	fmt.Fprintf(&b, "\n=== Summary Statistics ===\n")
 	fmt.Fprintf(&b, "Total Findings: %d\n", result.TotalFindings)
 	fmt.Fprintf(&b, "Unique Secrets: %d\n", result.UniqueSecrets)
+
+	if verify {
+		verified := 0
+		for _, f := range result.Findings {
+			if f.VerificationStatus == scanner.VerificationStatusVerified {
+				verified++
+			}
+		}
+		fmt.Fprintf(&b, "Verified: %d of %d unique secret(s)\n", verified, result.UniqueSecrets)
+	}
 
 	fmt.Fprintf(&b, "\nFindings by Scanner:\n")
 	for _, name := range sortedKeys(result.ScannerStats) {

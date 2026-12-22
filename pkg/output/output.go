@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dkadev/sstk/pkg/aggregator"
+	"github.com/dkadev/sstk/pkg/scanner"
 )
 
 const secretPreviewLen = 8
@@ -55,6 +56,7 @@ func WriteText(w io.Writer, result *aggregator.AggregatedResult, showSecrets boo
 		fmt.Fprintf(&b, "    Rule: %s\n", f.RuleID)
 		fmt.Fprintf(&b, "    Description: %s\n", f.Description)
 		fmt.Fprintf(&b, "    Found by: %s\n", strings.Join(f.FoundBy, ", "))
+		fmt.Fprintf(&b, "    Verified: %s\n", verifiedLabel(f.VerificationStatus))
 		secret := maskSecret(f.Secret)
 		if showSecrets {
 			secret = f.Secret
@@ -100,6 +102,20 @@ func maskSecret(secret string) string {
 		return secret
 	}
 	return secret[:secretPreviewLen] + "..."
+}
+
+// verifiedLabel renders a verification status for the human-readable
+// formats: yes (verified), no (unverified, including an unset status),
+// unknown (verification attempted but errored)
+func verifiedLabel(status string) string {
+	switch status {
+	case scanner.VerificationStatusVerified:
+		return "yes"
+	case scanner.VerificationStatusUnknown:
+		return "unknown"
+	default:
+		return "no"
+	}
 }
 
 // sortedFindings returns findings sorted by file, line and rule for stable output

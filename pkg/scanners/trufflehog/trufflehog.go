@@ -9,15 +9,38 @@ import (
 	scannerpkg "github.com/dkadev/sstk/pkg/scanner"
 )
 
-type Scanner struct{}
+type Scanner struct {
+	verify bool
+}
 
 func (s *Scanner) Name() string {
 	return "trufflehog"
 }
 
+// SupportsVerification reports whether the scanner can verify credentials
+func (s *Scanner) SupportsVerification() bool {
+	return true
+}
+
+// SetVerify enables or disables credential verification
+func (s *Scanner) SetVerify(verify bool) {
+	s.verify = verify
+}
+
 func (s *Scanner) IsInstalled() bool {
 	_, err := exec.LookPath("trufflehog")
 	return err == nil
+}
+
+// scanArgs returns the trufflehog filesystem arguments for target. TruffleHog
+// verifies by default, so verification is explicitly disabled unless enabled:
+// --no-verification keeps default scans silent (no calls to credential issuers).
+func (s *Scanner) scanArgs(target string) []string {
+	args := []string{"filesystem", target, "--json"}
+	if !s.verify {
+		args = append(args, "--no-verification")
+	}
+	return args
 }
 
 func (s *Scanner) Scan(target string) (*scannerpkg.ScanResult, error) {
@@ -26,7 +49,7 @@ func (s *Scanner) Scan(target string) (*scannerpkg.ScanResult, error) {
 	}
 
 	// Execute trufflehog with JSON output
-	cmd := exec.Command("trufflehog", "filesystem", target, "--json")
+	cmd := exec.Command("trufflehog", s.scanArgs(target)...)
 	output, err := cmd.CombinedOutput()
 
 	if err != nil {
@@ -58,9 +81,25 @@ type trufflehogOutput struct {
 			} `json:"Filesystem"`
 		} `json:"Data"`
 	} `json:"SourceMetadata"`
-	DetectorName string `json:"DetectorName"`
-	Raw          string `json:"Raw"`
-	Verified     bool   `json:"Verified"`
+	DetectorName      string `json:"DetectorName"`
+	Raw               string `json:"Raw"`
+	Verified          bool   `json:"Verified"`
+	VerificationError string `json:"VerificationError"`
+}
+
+// verificationStatus maps a trufflehog result to the shared status vocabulary:
+// Verified true -> verified; Verified false without VerificationError ->
+// unverified (not attempted, or the issuer rejected the credential);
+// Verified false with VerificationError -> unknown (attempted, errored).
+func verificationStatus(verified bool, verificationErr string) string {
+	switch {
+	case verified:
+		return scannerpkg.VerificationStatusVerified
+	case verificationErr != "":
+		return scannerpkg.VerificationStatusUnknown
+	default:
+		return scannerpkg.VerificationStatusUnverified
+	}
 }
 
 func parseTrufflehogOutput(data []byte) ([]scannerpkg.Finding, error) {
@@ -112,11 +151,12 @@ func parseTrufflehogLine(line []byte) *scannerpkg.Finding {
 	hash := sha256.Sum256([]byte(tf.Raw))
 
 	return &scannerpkg.Finding{
-		File:        tf.SourceMetadata.Data.Filesystem.File,
-		Line:        tf.SourceMetadata.Data.Filesystem.Line,
-		Secret:      tf.Raw,
-		SecretHash:  fmt.Sprintf("%x", hash),
-		RuleID:      tf.DetectorName,
-		Description: fmt.Sprintf("Detector: %s (Verified: %v)", tf.DetectorName, tf.Verified),
+		File:               tf.SourceMetadata.Data.Filesystem.File,
+		Line:               tf.SourceMetadata.Data.Filesystem.Line,
+		Secret:             tf.Raw,
+		SecretHash:         fmt.Sprintf("%x", hash),
+		RuleID:             tf.DetectorName,
+		Description:        fmt.Sprintf("Detector: %s", tf.DetectorName),
+		VerificationStatus: verificationStatus(tf.Verified, tf.VerificationError),
 	}
 }

@@ -28,7 +28,7 @@ const (
 // Execute builds the sstk command tree and runs it, returning the command error.
 func Execute() error {
 	var scannersFlag, formatFlag, outputFlag, outputDirFlag, dedupeByFlag string
-	var allFormats, showSecrets bool
+	var allFormats, showSecrets, verifyFlag bool
 
 	rootCmd := &cobra.Command{
 		Use:   "sstk",
@@ -40,7 +40,7 @@ func Execute() error {
 		Short: "Scan a target path for secrets using the selected scanners",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runScan(args[0], scannersFlag, formatFlag, outputFlag, outputDirFlag, dedupeByFlag, allFormats, showSecrets)
+			return runScan(args[0], scannersFlag, formatFlag, outputFlag, outputDirFlag, dedupeByFlag, allFormats, showSecrets, verifyFlag)
 		},
 	}
 	scanCmd.Flags().StringVarP(&scannersFlag, "scanners", "s", "", "comma-separated list of scanners to use (default: all installed, excluding deprecated ones like noseyparker)")
@@ -51,6 +51,7 @@ func Execute() error {
 		"deduplication strategy: value (default) groups findings with the same secret and tracks all their locations; location treats every (secret, file, line) occurrence as an independent finding")
 	scanCmd.Flags().BoolVar(&allFormats, "all-formats", false, "export results in all formats (text, json and csv)")
 	scanCmd.Flags().BoolVar(&showSecrets, "show-secrets", false, "show the raw secret value in text and csv output (masked by default; json always carries it)")
+	scanCmd.Flags().BoolVar(&verifyFlag, "verify", false, "verify detected secrets against their issuing APIs (makes live network calls to the credential issuers using the found values; default: no verification)")
 
 	listCmd := &cobra.Command{
 		Use:   "list",
@@ -77,7 +78,7 @@ func registry() []scanner.Scanner {
 	}
 }
 
-func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeBy string, allFormats, showSecrets bool) error {
+func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeBy string, allFormats, showSecrets, verify bool) error {
 	if _, err := os.Stat(target); err != nil {
 		return fmt.Errorf("invalid target path %q: %w", target, err)
 	}
@@ -101,6 +102,16 @@ func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeB
 	scanners, err := selectScanners(scannerNames)
 	if err != nil {
 		return err
+	}
+
+	// Verification is opt-in (--verify): only scanners that support it
+	// (VerifyingScanner) get it enabled; the others are unaffected
+	if verify {
+		for _, s := range scanners {
+			if vs, ok := s.(scanner.VerifyingScanner); ok {
+				vs.SetVerify(true)
+			}
+		}
 	}
 
 	// Run scanners; a scanner failure is reported but does not abort the scan
@@ -149,7 +160,7 @@ func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeB
 	if err != nil {
 		return fmt.Errorf("failed to create scan log %q: %w", logPath, err)
 	}
-	if err := output.WriteScanLog(logFile, timestamp, target, used, agg); err != nil {
+	if err := output.WriteScanLog(logFile, timestamp, target, used, verify, agg); err != nil {
 		logFile.Close()
 		return fmt.Errorf("failed to write scan log: %w", err)
 	}
@@ -231,11 +242,21 @@ func runList() error {
 			status = "installed"
 		}
 		fmt.Printf("%-15s %s\n", s.Name(), status)
+		fmt.Printf("%-15s verification: %s\n", "", verificationSupport(s))
 		if notice := deprecationNotice(s); notice != "" {
 			fmt.Printf("%-15s deprecated: %s\n", "", notice)
 		}
 	}
 	return nil
+}
+
+// verificationSupport reports whether the scanner can verify credentials
+// (used by sstk list)
+func verificationSupport(s scanner.Scanner) string {
+	if vs, ok := s.(scanner.VerifyingScanner); ok && vs.SupportsVerification() {
+		return "yes"
+	}
+	return "no"
 }
 
 // isDeprecated reports whether the scanner implements scanner.DeprecatedScanner

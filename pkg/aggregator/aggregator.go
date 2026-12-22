@@ -87,13 +87,20 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 			}
 			if !found {
 				existing = &AggregatedFinding{
-					Finding: finding,
+					Finding: normalizedVerificationStatus(finding),
 				}
 				if mode == DedupByValue {
 					existing.Occurrences = []Occurrence{{File: finding.File, Line: finding.Line}}
 					normalizedKeys[scanner.NormalizeSecret(finding.Secret)] = key
 				}
 				findingMap[key] = existing
+			}
+
+			// Merge verification statuses across reporters: the aggregated
+			// finding keeps the highest-precedence status any reporter
+			// produced (design D4: verified > unknown > unverified)
+			if statusRank(finding.VerificationStatus) > statusRank(existing.VerificationStatus) {
+				existing.VerificationStatus = finding.VerificationStatus
 			}
 
 			// Track which scanners found this finding
@@ -128,9 +135,9 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 
 	return &AggregatedResult{
 		TotalFindings: totalFindings,
-		UniqueSecrets:  len(findings),
-		Findings:       findings,
-		ScannerStats:   scannerStats,
+		UniqueSecrets: len(findings),
+		Findings:      findings,
+		ScannerStats:  scannerStats,
 	}, nil
 }
 
@@ -140,6 +147,28 @@ func dedupKey(f scanner.Finding, mode string) string {
 		return fmt.Sprintf("%s|%s|%d", f.SecretHash, f.File, f.Line)
 	}
 	return f.SecretHash
+}
+
+// statusRank returns the merge precedence of a verification status:
+// verified > unknown > unverified (an unset status ranks lowest)
+func statusRank(status string) int {
+	switch status {
+	case scanner.VerificationStatusVerified:
+		return 2
+	case scanner.VerificationStatusUnknown:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// normalizedVerificationStatus returns the finding with its verification
+// status coerced to a defined value: an unset status reports as unverified
+func normalizedVerificationStatus(f scanner.Finding) scanner.Finding {
+	if f.VerificationStatus == "" {
+		f.VerificationStatus = scanner.VerificationStatusUnverified
+	}
+	return f
 }
 
 // isPrivateKey reports whether a secret value looks like private key

@@ -8,7 +8,7 @@ A unified CLI tool that integrates multiple secret scanning tools into a single 
 
 ## Overview
 
-sstk wraps multiple popular secret scanning tools (gitleaks, trufflehog, titus, detect-secrets, and the deprecated noseyparker) and provides:
+sstk wraps multiple popular secret scanning tools and provides:
 - Unified command-line interface
 - Result aggregation across scanners
 - Automatic deduplication of findings
@@ -18,17 +18,21 @@ sstk wraps multiple popular secret scanning tools (gitleaks, trufflehog, titus, 
 - Automatic log generation with scan statistics
 - Raw scanner output preservation
 
+## Scanners
+
+The following open-source secret scanners are supported:
+
+- [**gitleaks**](https://github.com/gitleaks/gitleaks)
+- [**trufflehog**](https://github.com/trufflesecurity/trufflehog)
+- [**detect-secrets**](https://github.com/Yelp/detect-secrets)
+- [**noseyparker**](https://github.com/praetorian-inc/noseyparker)
+- [**titus**](https://github.com/praetorian-inc/titus)
+
 ## Installation
 
 ### Prerequisites
 
-You must have at least one of the following scanners installed:
-
-- **gitleaks**: `brew install gitleaks` or see https://github.com/gitleaks/gitleaks
-- **trufflehog**: `brew install trufflehog` or see https://github.com/trufflesecurity/trufflehog
-- **titus**: See https://github.com/praetorian-inc/titus (successor of noseyparker)
-- **detect-secrets**: `pip install detect-secrets` or see https://github.com/Yelp/detect-secrets
-- **noseyparker** (deprecated): https://github.com/praetorian-inc/noseyparker — retired upstream, replaced by titus; kept for backwards compatibility and only run when selected explicitly via `--scanners noseyparker`
+You must have at least one of the scanners installed. SSTK does not include any secret scanner, it is essentially a wrapper around them.
 
 ### Install sstk
 
@@ -56,18 +60,6 @@ Check which scanners are installed on your system:
 sstk list
 ```
 
-Output:
-```
-Available Scanners:
--------------------
-gitleaks        installed
-trufflehog      installed
-titus           installed
-detect-secrets  NOT installed
-noseyparker     installed
-                deprecated: noseyparker is retired upstream; replaced by titus (github.com/praetorian-inc/titus)
-```
-
 Deprecated scanners are excluded from default scans and only run when named explicitly in `--scanners`.
 
 ### Scan a Directory
@@ -92,7 +84,7 @@ output/
         └── trufflehog_output.json
 ```
 
-### Output Formats
+### Output Management
 
 **Text output (default):**
 ```bash
@@ -137,9 +129,6 @@ Run specific scanners only:
 
 ```bash
 sstk scan /path/to/repo --scanners gitleaks,trufflehog
-
-# Deprecated scanners (e.g. noseyparker) only run when selected explicitly:
-sstk scan /path/to/repo --scanners noseyparker
 ```
 
 ### Deduplication Strategy
@@ -156,6 +145,33 @@ sstk scan /path/to/repo --dedupe-by location
 
 With `--dedupe-by location`, every `(secret, file, line)` occurrence is reported
 as an independent finding — ideal for remediation checklists.
+
+### Credential Verification
+
+By default sstk makes no verification calls: every finding is reported as
+`unverified`. Opt in with `--verify` to have the scanners that support it
+check detected credentials against their
+issuing APIs:
+
+```bash
+sstk scan /path/to/repo --verify
+```
+
+Verification makes **live network calls to the credentials' issuers using the
+found values** (for example an AWS `GetCallerIdentity` call), so it is disabled
+by default: it is slow, and every call is auditable on the issuer's side. Every
+finding carries a status:
+
+| Status | Meaning |
+|---|---|
+| `verified` | the issuer's API confirmed the credential is active |
+| `unverified` | not confirmed: verification was not attempted, or the issuer rejected the credential |
+| `unknown` | verification was attempted but failed (for example a network error) |
+
+When findings from several scanners dedup into one, statuses merge with
+precedence `verified` > `unknown` > `unverified`. The status appears in text,
+JSON and CSV output, and the scan log records whether verification ran.
+`sstk list` shows which scanners support verification.
 
 ## Contributing
 

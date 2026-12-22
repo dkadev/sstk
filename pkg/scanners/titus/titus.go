@@ -12,15 +12,37 @@ import (
 	"github.com/dkadev/sstk/pkg/scanner"
 )
 
-type Scanner struct{}
+type Scanner struct {
+	verify bool
+}
 
 func (s *Scanner) Name() string {
 	return "titus"
 }
 
+// SupportsVerification reports whether the scanner can verify credentials
+func (s *Scanner) SupportsVerification() bool {
+	return true
+}
+
+// SetVerify enables or disables credential validation
+func (s *Scanner) SetVerify(verify bool) {
+	s.verify = verify
+}
+
 func (s *Scanner) IsInstalled() bool {
 	_, err := exec.LookPath("titus")
 	return err == nil
+}
+
+// scanArgs returns the titus scan arguments for target: --validate checks
+// detected secrets against their source APIs and is only passed when enabled.
+func (s *Scanner) scanArgs(datastore, target string) []string {
+	args := []string{"scan", "--output", datastore, target}
+	if s.verify {
+		args = append(args, "--validate")
+	}
+	return args
 }
 
 func (s *Scanner) Scan(target string) (*scanner.ScanResult, error) {
@@ -39,7 +61,7 @@ func (s *Scanner) Scan(target string) (*scanner.ScanResult, error) {
 	}
 	defer os.RemoveAll(datastore)
 
-	cmd := exec.Command("titus", "scan", "--output", datastore, target)
+	cmd := exec.Command("titus", s.scanArgs(datastore, target)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("titus scan failed: %w: %s", err, out)
 	}
@@ -83,11 +105,36 @@ type tSnippet struct {
 }
 
 type tMatch struct {
-	RuleName  string    `json:"RuleName"`
-	FilePath  string    `json:"file_path"`
-	Location  tLocation `json:"Location"`
-	Groups    []string  `json:"Groups"`
-	Snippet   tSnippet   `json:"Snippet"`
+	RuleName   string             `json:"RuleName"`
+	FilePath   string             `json:"file_path"`
+	Location   tLocation          `json:"Location"`
+	Groups     []string           `json:"Groups"`
+	Snippet    tSnippet           `json:"Snippet"`
+	Validation *tValidationResult `json:"validation_result"`
+}
+
+// tValidationResult is titus' per-match validation outcome, present in
+// reports only when titus ran with --validate
+type tValidationResult struct {
+	Status string `json:"status"`
+}
+
+// verificationStatus maps a titus validation_result to the shared status
+// vocabulary: valid -> verified; invalid -> unverified (issuer rejected the
+// credential); timeout/error -> unknown (attempted, errored); a missing
+// validation_result (validation not run) -> unverified.
+func verificationStatus(vr *tValidationResult) string {
+	if vr == nil {
+		return scanner.VerificationStatusUnverified
+	}
+	switch vr.Status {
+	case "valid":
+		return scanner.VerificationStatusVerified
+	case "invalid":
+		return scanner.VerificationStatusUnverified
+	default: // "timeout", "error"
+		return scanner.VerificationStatusUnknown
+	}
 }
 
 type tFinding struct {
@@ -127,14 +174,15 @@ func parseTitusOutput(data []byte) ([]scanner.Finding, error) {
 		hash := sha256.Sum256([]byte(secret))
 
 		findings = append(findings, scanner.Finding{
-			File:        match.FilePath,
-			Line:        match.Location.Source.Start.Line,
-			Secret:      secret,
-			SecretHash:  fmt.Sprintf("%x", hash),
-			RuleID:      tf.RuleID,
-			Description: match.RuleName,
-			StartColumn: match.Location.Source.Start.Column,
-			EndColumn:   match.Location.Source.End.Column,
+			File:               match.FilePath,
+			Line:               match.Location.Source.Start.Line,
+			Secret:             secret,
+			SecretHash:         fmt.Sprintf("%x", hash),
+			RuleID:             tf.RuleID,
+			Description:        match.RuleName,
+			StartColumn:        match.Location.Source.Start.Column,
+			EndColumn:          match.Location.Source.End.Column,
+			VerificationStatus: verificationStatus(match.Validation),
 		})
 	}
 
