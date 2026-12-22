@@ -1,6 +1,9 @@
 package aggregator
 
 import (
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dkadev/sstk/pkg/scanner"
@@ -341,5 +344,77 @@ func TestAggregateByLocationUnaffectedByNormalizedIndex(t *testing.T) {
 	}
 	if gotSameLine.UniqueSecrets != 2 {
 		t.Errorf("UniqueSecrets = %d, want 2 (no normalized merging in location mode)", gotSameLine.UniqueSecrets)
+	}
+}
+
+func TestAggregateMergesTriageDecisions(t *testing.T) {
+	for _, mode := range []string{DedupByValue, DedupByLocation} {
+		t.Run(mode, func(t *testing.T) {
+			first := scanner.Finding{
+				File: "a.env", Line: 1, Secret: "dummy-value", SecretHash: "hash-triage",
+				VerificationStatus: scanner.VerificationStatusUnknown,
+				Triage: []scanner.TriageDecision{
+					{ClassifierID: "first", Reason: "first reason"},
+					{ClassifierID: "shared", Reason: "shared reason"},
+				},
+			}
+			second := scanner.Finding{
+				File: "a.env", Line: 1, Secret: "dummy-value", SecretHash: "hash-triage",
+				VerificationStatus: scanner.VerificationStatusVerified,
+				Triage: []scanner.TriageDecision{
+					{ClassifierID: "first", Reason: "first reason"},
+					{ClassifierID: "second", Reason: "second reason"},
+				},
+			}
+			firstOriginal := append([]scanner.TriageDecision(nil), first.Triage...)
+			secondOriginal := append([]scanner.TriageDecision(nil), second.Triage...)
+			got, err := Aggregate([]*scanner.ScanResult{
+				{ScannerName: "first-scanner", Findings: []scanner.Finding{first}},
+				{ScannerName: "second-scanner", Findings: []scanner.Finding{second}},
+			}, mode)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.TotalFindings != 2 || got.UniqueSecrets != 1 || len(got.Findings) != 1 {
+				t.Fatalf("unexpected aggregate counts: %+v", got)
+			}
+			want := []scanner.TriageDecision{
+				{ClassifierID: "first", Reason: "first reason"},
+				{ClassifierID: "shared", Reason: "shared reason"},
+				{ClassifierID: "second", Reason: "second reason"},
+			}
+			if !slices.Equal(got.Findings[0].Triage, want) {
+				t.Errorf("Triage = %+v, want %+v", got.Findings[0].Triage, want)
+			}
+			if got.Findings[0].VerificationStatus != scanner.VerificationStatusVerified {
+				t.Errorf("VerificationStatus = %q, want verified", got.Findings[0].VerificationStatus)
+			}
+			if !slices.Equal(first.Triage, firstOriginal) || !slices.Equal(second.Triage, secondOriginal) {
+				t.Error("aggregation mutated input triage decisions")
+			}
+		})
+	}
+}
+
+func TestAggregateOmitsEmptyTriageMetadata(t *testing.T) {
+	for _, mode := range []string{DedupByValue, DedupByLocation} {
+		t.Run(mode, func(t *testing.T) {
+			got, err := Aggregate([]*scanner.ScanResult{
+				{ScannerName: "gitleaks", Findings: []scanner.Finding{{File: "a.env", Line: 1, Secret: "dummy-value", SecretHash: "hash-empty"}}},
+			}, mode)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.Findings[0].Triage != nil {
+				t.Errorf("Triage = %+v, want nil", got.Findings[0].Triage)
+			}
+			encoded, err := json.Marshal(got.Findings[0])
+			if err != nil {
+				t.Fatalf("failed to marshal finding: %v", err)
+			}
+			if strings.Contains(string(encoded), "Triage") {
+				t.Errorf("JSON contains empty triage metadata: %s", encoded)
+			}
+		})
 	}
 }

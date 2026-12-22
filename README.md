@@ -17,6 +17,7 @@ sstk wraps multiple popular secret scanning tools and provides:
 - Organized output with timestamped directories
 - Automatic log generation with scan statistics
 - Raw scanner output preservation
+- Offline triage that separates likely false positives from actionable findings
 
 ## Scanners
 
@@ -77,14 +78,18 @@ sstk automatically organizes all output files in timestamped directories:
 ```
 output/
 └── sstk_20260126_232847/
-    ├── scan.log                    # Always generated - summary statistics
-    ├── results.json                # Aggregated results (format specified)
+    ├── scan.log                    # Always generated - summary and  statistics
+    ├── results.*                # Main results
+    ├── false_positives/
+    │   └── results.*            # Likely false positives with triage reasons
     └── raw_outputs/                # Original scanner outputs
         ├── gitleaks_output.json
         └── trufflehog_output.json
 ```
 
-### Output Management
+Main result files omit findings classified as likely false positives. Triaged findings are preserved separately rather than deleted, and raw scanner outputs remain byte-identical.
+
+### Output Formats
 
 **Text output (default):**
 ```bash
@@ -105,12 +110,14 @@ sstk scan /path/to/repo --format csv
 ```bash
 sstk scan /path/to/repo --all-formats
 ```
-This generates `results.text`, `results.json`, and `results.csv` in the output directory.
+This generates `results.text`, `results.json`, and `results.csv` in the output directory, plus corresponding files under `false_positives/`.
 
 **Custom output filename:**
 ```bash
 sstk scan /path/to/repo --format json --output my_results.json
 ```
+
+The main output is `my_results.json`; triaged output is written to `false_positives/my_results.json`, preserving the custom basename and extension.
 
 **Custom output base directory:**
 ```bash
@@ -122,6 +129,21 @@ sstk scan /path/to/repo --output-dir /my/custom/path
 sstk scan /path/to/repo --show-secrets
 ```
 Secrets are masked by default in text and CSV for safe sharing; JSON always carries the raw value. Private key material is always redacted, even with `--show-secrets`.
+
+### Offline False-Positive Triage
+
+Before deduplication, sstk evaluates each finding against its local source context. This triage is offline and uses an extensible classifier registry; it does not change scanner detection rules or raw scanner output. The initial classifiers cover:
+
+- `Etag` HTTP headers containing quoted, unquoted, or weak 32-character hexadecimal content hashes.
+- `X-Amz-Apigw-Id` HTTP headers containing the supported 28-character AWS API Gateway request ID shape.
+- SHA-256, SHA-384, and SHA-512 SRI hashes in HTML `script` or `link` `integrity` attributes, with canonical base64 and the expected digest length.
+- Gitleaks `generic-api-key` findings whose preserved match is a minified `<identifier>.default=void` or `void 0` assignment with valid token boundaries.
+
+Classifiers require exact value and context matches; entropy or value shape alone is not enough. Findings are classified as **likely false positives**, not proven harmless. Verified findings, missing or unreadable evidence, binary or files over 1 MiB, ambiguous locations, and classifier errors remain in the main output. Source reads are confined to regular files within the scan target.
+
+Triaged files are always written, even when no findings match. Empty JSON contains an empty `Findings` array, empty CSV contains its header, and empty text contains zero-count summaries. Text, JSON, and CSV triage output include stable classifier IDs and static reasons; metadata is redacted if it contains the finding's secret. Treat triaged files with the same care as main results because JSON still carries raw finding values.
+
+Triage occurs per occurrence before each output partition is deduplicated, so the same value can appear in both outputs when one occurrence is harmless and another is a credential location. The CLI summary and `scan.log` report raw, main, and triaged finding counts, unique counts per partition, classifier counts, and triage warnings.
 
 ### Select Specific Scanners
 
@@ -172,6 +194,8 @@ When findings from several scanners dedup into one, statuses merge with
 precedence `verified` > `unknown` > `unverified`. The status appears in text,
 JSON and CSV output, and the scan log records whether verification ran.
 `sstk list` shows which scanners support verification.
+
+Offline triage does not change verification scheduling: scanner verification still runs before triage, so `--verify` can make live issuer calls for values that are later classified as likely false positives. A verified finding always remains in the main output even if its context matches a classifier.
 
 ## Contributing
 

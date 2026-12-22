@@ -13,9 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verification status (`verified` / `unverified` / `unknown`) on every finding, rendered in text, JSON and CSV output; statuses merge across scanners with precedence `verified` > `unknown` > `unverified`
 - `sstk list` shows which scanners support credential verification
 - Scan log records whether verification ran and, under `--verify`, how many unique secrets were confirmed active
+- Offline, occurrence-level false-positive triage with an extensible classifier registry for HTTP `Etag` and AWS API Gateway request ID headers, HTML SRI `integrity` hashes, and minified JavaScript `default=void` assignments
+- Separate text, JSON and CSV triage output under `false_positives/`, including classifier IDs, static reasons, custom-output basename mirroring, valid empty documents, and raw/main/triaged counts in the CLI summary and scan log
 
 ### Changed
 
+- **BREAKING**: main result files now omit findings classified as likely false positives; those findings are preserved with triage metadata under `false_positives/` instead of being deleted, and raw scanner outputs remain unchanged
 - **BREAKING**: default scans no longer attempt credential verification: trufflehog now runs with `--no-verification` and titus without `--validate` unless `--verify` is passed (verification makes live API calls to the detected credentials' issuers)
 - **BREAKING**: the trufflehog finding description no longer carries a `(Verified: ...)` suffix; the structured verification status replaces it
 

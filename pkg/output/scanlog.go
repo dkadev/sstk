@@ -9,18 +9,31 @@ import (
 
 	"github.com/dkadev/sstk/pkg/aggregator"
 	"github.com/dkadev/sstk/pkg/scanner"
+	"github.com/dkadev/sstk/pkg/triage"
 )
 
 // WriteCSV renders the aggregated result as CSV, suitable for
 // spreadsheets and data ingestion
 func WriteCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool) error {
+	return writeCSV(w, result, showSecrets, false)
+}
+
+func WriteTriageCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool) error {
+	return writeCSV(w, result, showSecrets, true)
+}
+
+func writeCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets, triaged bool) error {
 	if result == nil {
 		return fmt.Errorf("no result to write")
 	}
 
 	cw := csv.NewWriter(w)
 
-	if err := cw.Write([]string{"File", "Line", "RuleID", "Description", "Secret", "Found By", "Verified", "Occurrences"}); err != nil {
+	header := []string{"File", "Line", "RuleID", "Description", "Secret", "Found By", "Verified", "Occurrences"}
+	if triaged {
+		header = append(header, "Triage Classifiers", "Triage Reasons")
+	}
+	if err := cw.Write(header); err != nil {
 		return err
 	}
 
@@ -48,6 +61,10 @@ func WriteCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool
 			verifiedLabel(f.VerificationStatus),
 			occurrences,
 		}
+		if triaged {
+			classifiers, reasons := triageMetadata(f)
+			record = append(record, classifiers, reasons)
+		}
 		if err := cw.Write(record); err != nil {
 			return err
 		}
@@ -60,6 +77,14 @@ func WriteCSV(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool
 // WriteScanLog renders the summary statistics log generated with every scan.
 // verify records whether credential verification was enabled (--verify).
 func WriteScanLog(w io.Writer, timestamp time.Time, target string, scanners []string, verify bool, result *aggregator.AggregatedResult) error {
+	return writeScanLog(w, timestamp, target, scanners, verify, result, nil)
+}
+
+func WriteScanLogWithTriage(w io.Writer, timestamp time.Time, target string, scanners []string, verify bool, result *aggregator.AggregatedResult, summary *triage.Summary) error {
+	return writeScanLog(w, timestamp, target, scanners, verify, result, summary)
+}
+
+func writeScanLog(w io.Writer, timestamp time.Time, target string, scanners []string, verify bool, result *aggregator.AggregatedResult, summary *triage.Summary) error {
 	if result == nil {
 		return fmt.Errorf("no result to write")
 	}
@@ -93,6 +118,20 @@ func WriteScanLog(w io.Writer, timestamp time.Time, target string, scanners []st
 			}
 		}
 		fmt.Fprintf(&b, "Verified: %d of %d unique secret(s)\n", verified, result.UniqueSecrets)
+	}
+
+	if summary != nil {
+		fmt.Fprintf(&b, "\n=== Offline Triage ===\n")
+		fmt.Fprintf(&b, "Raw Findings: %d\n", summary.RawFindings)
+		fmt.Fprintf(&b, "Main Findings: %d\n", summary.MainFindings)
+		fmt.Fprintf(&b, "Likely False Positive Findings: %d\n", summary.TriagedFindings)
+		fmt.Fprintf(&b, "Main Unique Secrets: %d\n", summary.MainUniqueSecrets)
+		fmt.Fprintf(&b, "Likely False Positive Unique Secrets: %d\n", summary.TriagedUniqueSecrets)
+		fmt.Fprintf(&b, "Triage Warnings: %d\n", summary.Warnings)
+		fmt.Fprintf(&b, "Classifier Counts:\n")
+		for _, classifierID := range sortedKeys(summary.ClassifierCounts) {
+			fmt.Fprintf(&b, "  %s: %d\n", classifierID, summary.ClassifierCounts[classifierID])
+		}
 	}
 
 	fmt.Fprintf(&b, "\nFindings by Scanner:\n")

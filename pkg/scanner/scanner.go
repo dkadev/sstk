@@ -65,6 +65,11 @@ type ScanResult struct {
 	Error       error
 }
 
+type TriageDecision struct {
+	ClassifierID string
+	Reason       string
+}
+
 // Finding represents a single secret found by a scanner
 type Finding struct {
 	File        string
@@ -75,6 +80,8 @@ type Finding struct {
 	Description string
 	StartColumn int
 	EndColumn   int
+	Match       string           `json:"-"`
+	Triage      []TriageDecision `json:"Triage,omitempty"`
 	// VerificationStatus is one of the VerificationStatus* constants;
 	// empty is treated as unverified
 	VerificationStatus string

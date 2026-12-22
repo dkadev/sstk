@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dkadev/sstk/internal/source"
 	"github.com/dkadev/sstk/pkg/scanner"
 )
 
@@ -43,6 +44,10 @@ type Occurrence struct {
 // Aggregate combines results from multiple scanners and deduplicates
 // according to mode (DedupByValue or DedupByLocation)
 func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, error) {
+	return AggregateWithTarget(results, mode, "")
+}
+
+func AggregateWithTarget(results []*scanner.ScanResult, mode, target string) (*AggregatedResult, error) {
 	switch mode {
 	case DedupByValue, DedupByLocation:
 	default:
@@ -86,8 +91,10 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 				}
 			}
 			if !found {
+				normalized := normalizedVerificationStatus(finding)
+				normalized.Triage = nil
 				existing = &AggregatedFinding{
-					Finding: normalizedVerificationStatus(finding),
+					Finding: normalized,
 				}
 				if mode == DedupByValue {
 					existing.Occurrences = []Occurrence{{File: finding.File, Line: finding.Line}}
@@ -95,6 +102,8 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 				}
 				findingMap[key] = existing
 			}
+
+			existing.Triage = mergeTriageDecisions(existing.Triage, finding.Triage)
 
 			// Merge verification statuses across reporters: the aggregated
 			// finding keeps the highest-precedence status any reporter
@@ -121,7 +130,7 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 	// Verify reported locations against file content and repair the primary
 	// line where a verifiable one exists (design D3)
 	if len(findingMap) > 0 {
-		cache := newLineCache(defaultLineCacheMaxBytes)
+		cache := source.NewCache(target, source.DefaultMaxBytes)
 		for _, finding := range findingMap {
 			finding.verifyLocations(cache, mode)
 		}
@@ -147,6 +156,21 @@ func dedupKey(f scanner.Finding, mode string) string {
 		return fmt.Sprintf("%s|%s|%d", f.SecretHash, f.File, f.Line)
 	}
 	return f.SecretHash
+}
+
+func mergeTriageDecisions(existing, incoming []scanner.TriageDecision) []scanner.TriageDecision {
+	seen := make(map[scanner.TriageDecision]bool, len(existing)+len(incoming))
+	for _, decision := range existing {
+		seen[decision] = true
+	}
+	for _, decision := range incoming {
+		if seen[decision] {
+			continue
+		}
+		seen[decision] = true
+		existing = append(existing, decision)
+	}
+	return existing
 }
 
 // statusRank returns the merge precedence of a verification status:

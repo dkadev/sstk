@@ -29,8 +29,29 @@ func Write(w io.Writer, format string, result *aggregator.AggregatedResult, show
 	}
 }
 
+func WriteTriage(w io.Writer, format string, result *aggregator.AggregatedResult, showSecrets bool) error {
+	switch strings.ToLower(format) {
+	case "text":
+		return WriteTriageText(w, result, showSecrets)
+	case "json":
+		return WriteTriageJSON(w, result)
+	case "csv":
+		return WriteTriageCSV(w, result, showSecrets)
+	default:
+		return fmt.Errorf("unsupported output format %q (supported: text, json, csv)", format)
+	}
+}
+
 // WriteText renders a human-readable summary of the aggregated result
 func WriteText(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool) error {
+	return writeText(w, result, showSecrets, false)
+}
+
+func WriteTriageText(w io.Writer, result *aggregator.AggregatedResult, showSecrets bool) error {
+	return writeText(w, result, showSecrets, true)
+}
+
+func writeText(w io.Writer, result *aggregator.AggregatedResult, showSecrets, triaged bool) error {
 	if result == nil {
 		return fmt.Errorf("no result to write")
 	}
@@ -40,7 +61,11 @@ func WriteText(w io.Writer, result *aggregator.AggregatedResult, showSecrets boo
 
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "=== Secret Scanner Tool Kit Results ===\n\n")
+	if triaged {
+		fmt.Fprintf(&b, "=== Secret Scanner Tool Kit Likely False Positives ===\n\n")
+	} else {
+		fmt.Fprintf(&b, "=== Secret Scanner Tool Kit Results ===\n\n")
+	}
 	fmt.Fprintf(&b, "Total Findings: %d\n", result.TotalFindings)
 	fmt.Fprintf(&b, "Unique Secrets: %d\n", result.UniqueSecrets)
 
@@ -57,6 +82,11 @@ func WriteText(w io.Writer, result *aggregator.AggregatedResult, showSecrets boo
 		fmt.Fprintf(&b, "    Description: %s\n", f.Description)
 		fmt.Fprintf(&b, "    Found by: %s\n", strings.Join(f.FoundBy, ", "))
 		fmt.Fprintf(&b, "    Verified: %s\n", verifiedLabel(f.VerificationStatus))
+		if triaged {
+			classifiers, reasons := triageMetadata(f)
+			fmt.Fprintf(&b, "    Triage Classifiers: %s\n", classifiers)
+			fmt.Fprintf(&b, "    Triage Reasons: %s\n", reasons)
+		}
 		secret := maskSecret(f.Secret)
 		if showSecrets {
 			secret = f.Secret
@@ -71,7 +101,9 @@ func WriteText(w io.Writer, result *aggregator.AggregatedResult, showSecrets boo
 		fmt.Fprintf(&b, "\n")
 	}
 
-	if result.UniqueSecrets > 0 {
+	if result.UniqueSecrets > 0 && triaged {
+		fmt.Fprintf(&b, "NOTE: %d likely false positive(s) preserved for review.\n", result.UniqueSecrets)
+	} else if result.UniqueSecrets > 0 {
 		fmt.Fprintf(&b, "WARNING: %d unique secret(s) detected!\n", result.UniqueSecrets)
 	}
 
@@ -81,16 +113,60 @@ func WriteText(w io.Writer, result *aggregator.AggregatedResult, showSecrets boo
 
 // WriteJSON renders the aggregated result as indented JSON
 func WriteJSON(w io.Writer, result *aggregator.AggregatedResult) error {
+	return writeJSON(w, result, false)
+}
+
+func WriteTriageJSON(w io.Writer, result *aggregator.AggregatedResult) error {
+	return writeJSON(w, result, true)
+}
+
+func writeJSON(w io.Writer, result *aggregator.AggregatedResult, triaged bool) error {
 	if result == nil {
 		return fmt.Errorf("no result to write")
 	}
 
 	sorted := *result
 	sorted.Findings = sortedFindings(result.Findings)
+	for i := range sorted.Findings {
+		if triaged {
+			sorted.Findings[i].Triage = sanitizedDecisions(sorted.Findings[i].Triage, sorted.Findings[i].Secret)
+		} else {
+			sorted.Findings[i].Triage = nil
+		}
+	}
 
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(sorted)
+}
+
+func sanitizedDecisions(decisions []scanner.TriageDecision, secret string) []scanner.TriageDecision {
+	if decisions == nil {
+		return nil
+	}
+	sanitized := make([]scanner.TriageDecision, len(decisions))
+	copy(sanitized, decisions)
+	if secret == "" {
+		return sanitized
+	}
+	for i := range sanitized {
+		if len(secret) > secretPreviewLen {
+			sanitized[i].ClassifierID = strings.ReplaceAll(sanitized[i].ClassifierID, secret, "[REDACTED]")
+		}
+		sanitized[i].Reason = strings.ReplaceAll(sanitized[i].Reason, secret, "[REDACTED]")
+	}
+	return sanitized
+}
+
+func triageMetadata(finding aggregator.AggregatedFinding) (string, string) {
+	decisions := sanitizedDecisions(finding.Triage, finding.Secret)
+	classifiers := make([]string, len(decisions))
+	reasons := make([]string, len(decisions))
+	for i, decision := range decisions {
+		classifiers[i] = decision.ClassifierID
+		reasons[i] = decision.Reason
+	}
+	return strings.Join(classifiers, "; "), strings.Join(reasons, "; ")
 }
 
 // maskSecret returns a truncated preview of the secret for safe display

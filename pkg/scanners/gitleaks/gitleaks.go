@@ -106,6 +106,7 @@ func parseGitleaksOutput(data []byte) ([]scanner.Finding, error) {
 			Description: gf.Description,
 			StartColumn: gf.StartColumn,
 			EndColumn:   gf.EndColumn,
+			Match:       gf.Match,
 		})
 	}
 

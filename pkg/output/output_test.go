@@ -117,6 +117,27 @@ func TestWriteJSON(t *testing.T) {
 	}
 }
 
+func TestWriteJSONOmitsInternalMatchAndEmptyTriage(t *testing.T) {
+	agg, err := aggregator.Aggregate([]*scanner.ScanResult{
+		{ScannerName: "gitleaks", Findings: []scanner.Finding{
+			{File: "app.js", Line: 2, Secret: "dummy-secret", SecretHash: "hash-internal", RuleID: "generic-api-key", Match: "internal-match-marker"},
+		}},
+	}, aggregator.DedupByValue)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := WriteJSON(&buf, agg); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(buf.String(), "internal-match-marker") {
+		t.Error("JSON exposed internal match snippet")
+	}
+	if strings.Contains(buf.String(), "Triage") {
+		t.Error("JSON exposed empty triage metadata")
+	}
+}
+
 func TestWriteDispatch(t *testing.T) {
 	tests := []struct {
 		format string

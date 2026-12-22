@@ -17,6 +17,7 @@ import (
 	"github.com/dkadev/sstk/pkg/scanners/noseyparker"
 	"github.com/dkadev/sstk/pkg/scanners/titus"
 	"github.com/dkadev/sstk/pkg/scanners/trufflehog"
+	"github.com/dkadev/sstk/pkg/triage"
 )
 
 const (
@@ -135,24 +136,24 @@ func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeB
 		return fmt.Errorf("all %d selected scanner(s) failed", failed)
 	}
 
-	agg, err := aggregator.Aggregate(results, dedupeBy)
+	aggregated, err := aggregateScanResults(results, target, dedupeBy)
 	if err != nil {
 		return err
 	}
+	agg := aggregated.Main
 
 	// Every scan produces a timestamped directory with scan.log,
 	// raw scanner outputs and the result files
 	scanDir := filepath.Join(outputDir, timestamp.Format(timestampedDirTmpl))
+	if err := validateResultFiles(scanDir, outputFile, formats, results); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Join(scanDir, "raw_outputs"), 0o755); err != nil {
 		return fmt.Errorf("failed to create output directory %q: %w", scanDir, err)
 	}
 
-	for _, r := range results {
-		rawPath := filepath.Join(scanDir, "raw_outputs", fmt.Sprintf("%s_output.json", r.ScannerName))
-		if err := os.WriteFile(rawPath, r.RawOutput, 0o644); err != nil {
-			return fmt.Errorf("failed to write raw output for %s: %w", r.ScannerName, err)
-		}
-		fmt.Fprintf(os.Stderr, "  Raw output saved to: %s\n", rawPath)
+	if err := writeRawOutputs(scanDir, results); err != nil {
+		return err
 	}
 
 	logPath := filepath.Join(scanDir, "scan.log")
@@ -160,7 +161,7 @@ func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeB
 	if err != nil {
 		return fmt.Errorf("failed to create scan log %q: %w", logPath, err)
 	}
-	if err := output.WriteScanLog(logFile, timestamp, target, used, verify, agg); err != nil {
+	if err := output.WriteScanLogWithTriage(logFile, timestamp, target, used, verify, agg, &aggregated.Summary); err != nil {
 		logFile.Close()
 		return fmt.Errorf("failed to write scan log: %w", err)
 	}
@@ -168,27 +169,55 @@ func runScan(target string, scannerNames, format, outputFile, outputDir, dedupeB
 	fmt.Fprintf(os.Stderr, "Summary log saved to: %s\n", logPath)
 
 	// Write results: to the --output file, or to results.<format> in the scan dir
-	for _, f := range formats {
-		path := outputFile
-		if path == "" {
-			path = filepath.Join(scanDir, "results."+f)
-		}
-		file, err := os.Create(path)
-		if err != nil {
-			return fmt.Errorf("failed to create results file %q: %w", path, err)
-		}
-		if err := output.Write(file, f, agg, showSecrets); err != nil {
-			file.Close()
-			return fmt.Errorf("failed to write results file %q: %w", path, err)
-		}
-		file.Close()
-		fmt.Fprintf(os.Stderr, "Results saved to: %s\n", path)
+	if err := writeResultFiles(scanDir, outputFile, formats, results, aggregated, showSecrets); err != nil {
+		return err
 	}
 
 	fmt.Fprintf(os.Stderr, "Output directory: %s\n", scanDir)
-	fmt.Fprintf(os.Stderr, "Scan complete: %d total finding(s), %d unique secret(s)\n", agg.TotalFindings, agg.UniqueSecrets)
+	fmt.Fprintf(os.Stderr, "Scan complete: %d raw finding(s), %d main finding(s) (%d unique), %d likely false positive(s) (%d unique), %d triage warning(s)\n",
+		aggregated.Summary.RawFindings,
+		aggregated.Summary.MainFindings,
+		aggregated.Summary.MainUniqueSecrets,
+		aggregated.Summary.TriagedFindings,
+		aggregated.Summary.TriagedUniqueSecrets,
+		aggregated.Summary.Warnings)
 	if failed > 0 {
 		fmt.Fprintf(os.Stderr, "warning: %d scanner(s) failed\n", failed)
+	}
+	return nil
+}
+
+type scanAggregation struct {
+	Main    *aggregator.AggregatedResult
+	Triaged *aggregator.AggregatedResult
+	Summary triage.Summary
+}
+
+func aggregateScanResults(results []*scanner.ScanResult, target, dedupeBy string) (*scanAggregation, error) {
+	partitioned := triage.NewEngine(target, triage.DefaultClassifiers()).Partition(results)
+	main, err := aggregator.AggregateWithTarget(partitioned.Main, dedupeBy, target)
+	if err != nil {
+		return nil, err
+	}
+	triaged, err := aggregator.AggregateWithTarget(partitioned.Triaged, dedupeBy, target)
+	if err != nil {
+		return nil, err
+	}
+	partitioned.Summary.MainUniqueSecrets = main.UniqueSecrets
+	partitioned.Summary.TriagedUniqueSecrets = triaged.UniqueSecrets
+	return &scanAggregation{Main: main, Triaged: triaged, Summary: partitioned.Summary}, nil
+}
+
+func writeRawOutputs(scanDir string, results []*scanner.ScanResult) error {
+	for _, result := range results {
+		if result == nil {
+			continue
+		}
+		rawPath := rawOutputPath(scanDir, result.ScannerName)
+		if err := os.WriteFile(rawPath, result.RawOutput, 0o644); err != nil {
+			return fmt.Errorf("failed to write raw output for %s: %w", result.ScannerName, err)
+		}
+		fmt.Fprintf(os.Stderr, "  Raw output saved to: %s\n", rawPath)
 	}
 	return nil
 }
