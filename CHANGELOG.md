@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
 
 ### Added
 
@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING**: main result files now omit findings classified as likely false positives; those findings are preserved with triage metadata under `false_positives/` instead of being deleted, and raw scanner outputs remain unchanged
 - **BREAKING**: default scans no longer attempt credential verification: trufflehog now runs with `--no-verification` and titus without `--validate` unless `--verify` is passed (verification makes live API calls to the detected credentials' issuers)
 - **BREAKING**: the trufflehog finding description no longer carries a `(Verified: ...)` suffix; the structured verification status replaces it
+
+### Fixed
+
+- Deduplication now merges URI-encoded and literal copies of the same secret across scanners, and scanner-reported locations are repaired against file content when possible
 
 ## [0.1.2] - 2026-12-20
 
@@ -64,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Timestamped output directories with scan logs and raw scanner output preservation
 - `sstk list` command showing installed/missing scanners
 
+[0.2.0]: https://github.com/dkadev/sstk/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/dkadev/sstk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/dkadev/sstk/releases/tag/v0.1.1
 [0.1.0]: https://github.com/dkadev/sstk/releases/tag/v0.1.0
