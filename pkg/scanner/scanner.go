@@ -1,5 +1,10 @@
 package scanner
 
+import (
+	"net/url"
+	"strings"
+)
+
 // RedactedSecret is the placeholder used when the raw secret value must
 // not be exposed (e.g. private key material)
 const RedactedSecret = "[REDACTED]"
@@ -45,4 +50,23 @@ type Finding struct {
 	Description string
 	StartColumn int
 	EndColumn   int
+}
+
+// NormalizeSecret returns the deduplication form of a reported secret value:
+// URI-shaped values (containing "://") are returned percent-decoded when the
+// escapes decode cleanly and the decoded form differs (url.PathUnescape, so
+// "P%40ss" becomes "P@ss"); every other value is returned unchanged. Non-URI
+// values, values with invalid escape sequences (e.g. "%zz"), values that
+// decode to themselves, and the empty value are all returned as-is, so
+// equivalent URI encodings normalize to the same string while everything else
+// keeps byte-identical comparison semantics.
+func NormalizeSecret(value string) string {
+	if value == "" || !strings.Contains(value, "://") {
+		return value
+	}
+	decoded, err := url.PathUnescape(value)
+	if err != nil || decoded == value {
+		return value
+	}
+	return decoded
 }

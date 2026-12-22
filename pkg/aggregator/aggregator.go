@@ -51,6 +51,10 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 
 	// Map of dedup key -> AggregatedFinding
 	findingMap := make(map[string]*AggregatedFinding)
+	// Secondary index for value mode: normalized secret -> primary dedup
+	// key. Consulted only when the exact SecretHash key misses, so values
+	// that differ only in URL percent-encoding merge (design D1)
+	normalizedKeys := make(map[string]string)
 	scannerStats := make(map[string]int)
 
 	totalFindings := 0
@@ -72,12 +76,22 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 
 			key := dedupKey(finding, mode)
 			existing, found := findingMap[key]
+			if !found && mode == DedupByValue && finding.Secret != scanner.RedactedSecret {
+				// Redacted secrets are excluded from the secondary index:
+				// different private keys share the placeholder value and
+				// must stay distinct findings
+				if primaryKey, ok := normalizedKeys[scanner.NormalizeSecret(finding.Secret)]; ok {
+					key = primaryKey
+					existing, found = findingMap[key]
+				}
+			}
 			if !found {
 				existing = &AggregatedFinding{
 					Finding: finding,
 				}
 				if mode == DedupByValue {
 					existing.Occurrences = []Occurrence{{File: finding.File, Line: finding.Line}}
+					normalizedKeys[scanner.NormalizeSecret(finding.Secret)] = key
 				}
 				findingMap[key] = existing
 			}
@@ -94,6 +108,15 @@ func Aggregate(results []*scanner.ScanResult, mode string) (*AggregatedResult, e
 					existing.Occurrences = append(existing.Occurrences, occ)
 				}
 			}
+		}
+	}
+
+	// Verify reported locations against file content and repair the primary
+	// line where a verifiable one exists (design D3)
+	if len(findingMap) > 0 {
+		cache := newLineCache(defaultLineCacheMaxBytes)
+		for _, finding := range findingMap {
+			finding.verifyLocations(cache, mode)
 		}
 	}
 
