@@ -6,7 +6,7 @@
 
 A unified CLI tool that integrates multiple secret scanning tools into a single interface for easier security auditing.
 
-## Overview
+## 🚀 Features
 
 sstk wraps multiple popular secret scanning tools and provides:
 - Unified command-line interface
@@ -19,7 +19,7 @@ sstk wraps multiple popular secret scanning tools and provides:
 - Raw scanner output preservation
 - Offline triage that separates likely false positives from actionable findings
 
-## Scanners
+## 👁️ Scanners
 
 The following open-source secret scanners are supported:
 
@@ -29,7 +29,7 @@ The following open-source secret scanners are supported:
 - [**noseyparker**](https://github.com/praetorian-inc/noseyparker)
 - [**titus**](https://github.com/praetorian-inc/titus)
 
-## Installation
+## 📦 Installation
 
 ### Prerequisites
 
@@ -51,7 +51,7 @@ cd sstk
 go build -o sstk .
 ```
 
-## Usage
+## 🔧 Usage
 
 ### List Available Scanners
 
@@ -71,7 +71,7 @@ Scan with all available scanners:
 sstk scan /path/to/repo
 ```
 
-### Output Management
+### 📊 Output Management
 
 sstk automatically organizes all output files in timestamped directories:
 
@@ -130,7 +130,15 @@ sstk scan /path/to/repo --show-secrets
 ```
 Secrets are masked by default in text and CSV for safe sharing; JSON always carries the raw value. Private key material is always redacted, even with `--show-secrets`.
 
-### Offline False-Positive Triage
+**Select Specific Scanners**
+
+Run specific scanners only:
+
+```bash
+sstk scan /path/to/repo --scanners gitleaks,trufflehog
+```
+
+### 🕵🏻‍♂️ Offline False-Positive Triage
 
 Before deduplication, sstk evaluates each finding against its local source context. This triage is offline and uses an extensible classifier registry; it does not change scanner detection rules or raw scanner output. The initial classifiers cover:
 
@@ -145,15 +153,7 @@ Triaged files are always written, even when no findings match. Empty JSON contai
 
 Triage occurs per occurrence before each output partition is deduplicated, so the same value can appear in both outputs when one occurrence is harmless and another is a credential location. The CLI summary and `scan.log` report raw, main, and triaged finding counts, unique counts per partition, classifier counts, and triage warnings.
 
-### Select Specific Scanners
-
-Run specific scanners only:
-
-```bash
-sstk scan /path/to/repo --scanners gitleaks,trufflehog
-```
-
-### Deduplication Strategy
+### 🔄 Deduplication Strategy
 
 By default (`--dedupe-by value`), findings with the same secret value are grouped
 into a single result that keeps track of every location where the secret appeared
@@ -168,7 +168,7 @@ sstk scan /path/to/repo --dedupe-by location
 With `--dedupe-by location`, every `(secret, file, line)` occurrence is reported
 as an independent finding — ideal for remediation checklists.
 
-### Credential Verification
+### ✅ Credential Verification
 
 By default sstk makes no verification calls: every finding is reported as
 `unverified`. Opt in with `--verify` to have the scanners that support it
@@ -197,14 +197,14 @@ JSON and CSV output, and the scan log records whether verification ran.
 
 Offline triage does not change verification scheduling: scanner verification still runs before triage, so `--verify` can make live issuer calls for values that are later classified as likely false positives. A verified finding always remains in the main output even if its context matches a classifier.
 
-## Contributing
+## 📝 License
 
-Contributions are welcome! Please open a pull request.
+See LICENSE file for details.
 
-## License
+## 🤝 Contributing
 
-MIT License
+Contributions are welcome! Feel free to open issues or pull requests.
 
-## Security Note
+## ⚠️ Disclaimer
 
-This tool helps identify secrets in your codebase. Always handle the output carefully and never commit scan results containing actual secrets to version control.
+This tool is for authorized security testing only. Always ensure you have permission before scanning any systems or repositories.
